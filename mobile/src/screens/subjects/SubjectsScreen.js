@@ -1,5 +1,5 @@
-import * as DocumentPicker from 'expo-document-picker';
-import { useState } from 'react';
+﻿import { File } from 'expo-file-system';
+import { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,53 +9,49 @@ import {
   StyleSheet,
   Modal,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 
-const initialSubjects = [
-  {
-    id: '1',
-    name: 'Computer Science',
-    icon: '💻',
-    color: '#DBEAFE',
-    materials: [
-      { id: '1', title: 'Introduction to Programming', type: 'PDF Notes', icon: '📄' },
-      { id: '2', title: 'Data Structures', type: 'Lecture Notes', icon: '📝' },
-    ],
-  },
-  {
-    id: '2',
-    name: 'Mathematics',
-    icon: '📐',
-    color: '#DCFCE7',
-    materials: [
-      { id: '3', title: 'Calculus - Chapter 1', type: 'PDF Notes', icon: '📄' },
-      { id: '4', title: 'Linear Algebra', type: 'Study Notes', icon: '📝' },
-    ],
-  },
-  {
-    id: '3',
-    name: 'Networking',
-    icon: '🌐',
-    color: '#FCE7F3',
-    materials: [
-      { id: '5', title: 'OSI Model', type: 'Lecture Notes', icon: '📄' },
-      { id: '6', title: 'TCP/IP Fundamentals', type: 'PDF Notes', icon: '📄' },
-    ],
-  },
-];
+import { apiRequest, uploadDocument } from '../../services/api';
 
 export default function SubjectsScreen() {
-  const [subjects, setSubjects] = useState(initialSubjects);
+  const [subjects, setSubjects] = useState([]);
   const [search, setSearch] = useState('');
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [newSubject, setNewSubject] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const loadSubjects = useCallback(async () => {
+    try {
+      const data = await apiRequest('/subjects/');
+
+      setSubjects(
+        data.map((subject) => ({
+          ...subject,
+          id: String(subject.id),
+          icon: 'ðŸ“š',
+          color: subject.color || '#EDE9FE',
+          materials: [],
+        }))
+      );
+    } catch (error) {
+      Alert.alert('Error', error.message || 'Unable to load subjects.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSubjects();
+  }, [loadSubjects]);
 
   const filteredSubjects = subjects.filter((subject) =>
     subject.name.toLowerCase().includes(search.toLowerCase())
   );
 
-  const handleAddSubject = () => {
+  const handleAddSubject = async () => {
     const name = newSubject.trim();
 
     if (!name) {
@@ -72,25 +68,100 @@ export default function SubjectsScreen() {
       return;
     }
 
-    const subject = {
-      id: Date.now().toString(),
-      name,
-      icon: '📚',
-      color: '#EDE9FE',
-      materials: [],
-    };
+    setSaving(true);
 
-    setSubjects((previous) => [...previous, subject]);
-    setNewSubject('');
-    setModalVisible(false);
+    try {
+      const created = await apiRequest('/subjects/', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          description: '',
+          color: '#EDE9FE',
+        }),
+      });
+
+      setSubjects((previous) => [
+        ...previous,
+        {
+          ...created,
+          id: String(created.id),
+          icon: 'ðŸ“š',
+          color: created.color || '#EDE9FE',
+          materials: [],
+        },
+      ]);
+
+      setNewSubject('');
+      setModalVisible(false);
+      Alert.alert('Success', 'Subject added successfully.');
+    } catch (error) {
+      Alert.alert('Error', error.message || 'Unable to add subject.');
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const handlePickPDF = async () => {
+    try {
+      const result = await File.pickFileAsync({
+        mimeTypes: ['application/pdf'],
+      });
+
+      if (result.canceled) return;
+
+      const file = result.result;
+
+      console.log('PICKED PDF:', JSON.stringify({
+        uri: file.uri,
+        name: file.name,
+        size: file.size,
+        type: file.type,
+      }));
+
+      const uploaded = await uploadDocument(selectedSubject.id, file);
+
+      const material = {
+        id: String(uploaded.id),
+        title: uploaded.title,
+        type: 'PDF Document',
+        icon: '📄',
+        uri: uploaded.file_path,
+      };
+
+      const updatedSubject = {
+        ...selectedSubject,
+        materials: [...selectedSubject.materials, material],
+      };
+
+      setSubjects((previous) =>
+        previous.map((subject) =>
+          subject.id === selectedSubject.id ? updatedSubject : subject
+        )
+      );
+
+      setSelectedSubject(updatedSubject);
+
+      Alert.alert('Success', 'PDF uploaded and saved successfully.');
+    } catch (error) {
+      Alert.alert('Upload Error', error.message || 'Unable to upload this PDF.');
+      console.error(error);
+    }
+  };
+  if (loading) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <ActivityIndicator size="large" color="#2563EB" />
+        <Text style={styles.loadingText}>Loading subjects...</Text>
+      </View>
+    );
+  }
 
   if (selectedSubject) {
     return (
       <View style={styles.container}>
         <View style={styles.detailHeader}>
           <Pressable onPress={() => setSelectedSubject(null)}>
-            <Text style={styles.backButton}>‹ Back</Text>
+            <Text style={styles.backButton}>â€¹ Back</Text>
           </Pressable>
 
           <Text style={styles.detailIcon}>{selectedSubject.icon}</Text>
@@ -101,15 +172,14 @@ export default function SubjectsScreen() {
         </View>
 
         <Text style={styles.sectionTitle}>Your Materials</Text>
-        <Pressable
-          style={styles.uploadButton}
-          onPress={handlePickPDF}
-        >
-          <Text style={styles.uploadButtonText}>📎 Select PDF Document</Text>
+
+        <Pressable style={styles.uploadButton} onPress={handlePickPDF}>
+          <Text style={styles.uploadButtonText}>ðŸ“Ž Select PDF Document</Text>
         </Pressable>
+
         {selectedSubject.materials.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyIcon}>📂</Text>
+            <Text style={styles.emptyIcon}>ðŸ“‚</Text>
             <Text style={styles.emptyTitle}>No materials yet</Text>
             <Text style={styles.emptyText}>
               Your notes and documents will appear here.
@@ -130,7 +200,7 @@ export default function SubjectsScreen() {
         )}
 
         <Text style={styles.note}>
-          PDF upload and material management will be added in Task 14.
+          Document upload and management will be connected separately.
         </Text>
       </View>
     );
@@ -159,7 +229,9 @@ export default function SubjectsScreen() {
 
       <ScrollView showsVerticalScrollIndicator={false}>
         {filteredSubjects.length === 0 ? (
-          <Text style={styles.emptySearch}>No subjects found.</Text>
+          <Text style={styles.emptySearch}>
+            {search ? 'No subjects found.' : 'No subjects yet. Add your first subject!'}
+          </Text>
         ) : (
           filteredSubjects.map((subject) => (
             <Pressable
@@ -183,7 +255,7 @@ export default function SubjectsScreen() {
                 </Text>
               </View>
 
-              <Text style={styles.arrow}>›</Text>
+              <Text style={styles.arrow}>â€º</Text>
             </Pressable>
           ))
         )}
@@ -217,8 +289,13 @@ export default function SubjectsScreen() {
             <Pressable
               style={styles.modalButton}
               onPress={handleAddSubject}
+              disabled={saving}
             >
-              <Text style={styles.modalButtonText}>Add Subject</Text>
+              {saving ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.modalButtonText}>Add Subject</Text>
+              )}
             </Pressable>
 
             <Pressable
@@ -236,68 +313,20 @@ export default function SubjectsScreen() {
   );
 }
 
-const handlePickPDF = async () => {
-  try {
-    const result = await DocumentPicker.getDocumentAsync({
-      type: 'application/pdf',
-      copyToCacheDirectory: true,
-    });
-
-    if (result.canceled) {
-      return;
-    }
-
-    const file = result.assets[0];
-
-    const material = {
-      id: Date.now().toString(),
-      title: file.name,
-      type: 'PDF Document',
-      icon: '📄',
-      uri: file.uri,
-    };
-
-    setSubjects((previous) =>
-      previous.map((subject) =>
-        subject.id === selectedSubject.id
-          ? {
-              ...subject,
-              materials: [...subject.materials, material],
-            }
-          : subject
-      )
-    );
-
-    setSelectedSubject((previous) => ({
-      ...previous,
-      materials: [...previous.materials, material],
-    }));
-
-    Alert.alert('PDF Added', `${file.name} added successfully.`);
-  } catch (error) {
-    Alert.alert('Upload Error', 'Unable to select this PDF.');
-    console.error(error);
-  }
-};
 const styles = StyleSheet.create({
-  uploadButton: {
-    backgroundColor: '#2563EB',
-    padding: 15,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-
-  uploadButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
   container: {
     flex: 1,
     backgroundColor: '#F8FAFC',
     paddingHorizontal: 20,
     paddingTop: 55,
+  },
+  center: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 12,
+    color: '#64748B',
   },
   header: {
     marginBottom: 22,
@@ -403,6 +432,18 @@ const styles = StyleSheet.create({
     fontSize: 45,
     marginBottom: 12,
   },
+  uploadButton: {
+    backgroundColor: '#2563EB',
+    padding: 15,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  uploadButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
   emptyCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
@@ -503,3 +544,6 @@ const styles = StyleSheet.create({
     padding: 5,
   },
 });
+
+
+

@@ -1,5 +1,4 @@
-
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import {
   View,
   Text,
@@ -7,26 +6,30 @@ import {
   Pressable,
   StyleSheet,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
+import { loginUser } from '../../services/api';
 
 export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
     if (!email.trim() || !password.trim()) {
       Alert.alert('Missing fields', 'Please enter your email and password.');
       return;
     }
 
-    if (!email.includes('@')) {
-      Alert.alert('Invalid email', 'Please enter a valid email address.');
-      return;
+    try {
+      setLoading(true);
+      await loginUser(email.trim().toLowerCase(), password);
+      navigation.replace('MainTabs');
+    } catch (error) {
+      Alert.alert('Login failed', error.message);
+    } finally {
+      setLoading(false);
     }
-
-    // Temporary frontend navigation.
-    // Real authentication will be implemented in Phase 3 and Phase 4.
-    navigation.replace('MainTabs');
   };
 
   return (
@@ -40,6 +43,7 @@ export default function LoginScreen({ navigation }) {
         placeholder="Email address"
         keyboardType="email-address"
         autoCapitalize="none"
+        autoCorrect={false}
         value={email}
         onChangeText={setEmail}
       />
@@ -52,8 +56,16 @@ export default function LoginScreen({ navigation }) {
         onChangeText={setPassword}
       />
 
-      <Pressable style={styles.button} onPress={handleLogin}>
-        <Text style={styles.buttonText}>Login</Text>
+      <Pressable
+        style={[styles.button, loading && styles.disabled]}
+        onPress={handleLogin}
+        disabled={loading}
+      >
+        {loading ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <Text style={styles.buttonText}>Login</Text>
+        )}
       </Pressable>
 
       <View style={styles.footer}>
@@ -106,6 +118,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     marginTop: 8,
+  },
+  disabled: {
+    opacity: 0.6,
   },
   buttonText: {
     color: '#FFFFFF',

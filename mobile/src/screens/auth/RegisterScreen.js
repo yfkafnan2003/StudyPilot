@@ -1,5 +1,4 @@
-
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import {
   View,
   Text,
@@ -7,15 +6,18 @@ import {
   Pressable,
   StyleSheet,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
+import { registerUser } from '../../services/api';
 
 export default function RegisterScreen({ navigation }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleRegister = () => {
+  const handleRegister = async () => {
     if (!name.trim() || !email.trim() || !password || !confirmPassword) {
       Alert.alert('Missing fields', 'Please complete all fields.');
       return;
@@ -36,11 +38,25 @@ export default function RegisterScreen({ navigation }) {
       return;
     }
 
-    Alert.alert(
-      'Registration successful',
-      'Frontend demo complete. Backend registration will be connected later.',
-      [{ text: 'Continue to Login', onPress: () => navigation.navigate('Login') }]
-    );
+    try {
+      setLoading(true);
+
+      await registerUser(
+        name.trim(),
+        email.trim().toLowerCase(),
+        password
+      );
+
+      Alert.alert(
+        'Registration successful',
+        'Your account has been created. Please log in.',
+        [{ text: 'Continue', onPress: () => navigation.replace('Login') }]
+      );
+    } catch (error) {
+      Alert.alert('Registration failed', error.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -61,6 +77,7 @@ export default function RegisterScreen({ navigation }) {
         placeholder="Email address"
         keyboardType="email-address"
         autoCapitalize="none"
+        autoCorrect={false}
         value={email}
         onChangeText={setEmail}
       />
@@ -81,8 +98,16 @@ export default function RegisterScreen({ navigation }) {
         onChangeText={setConfirmPassword}
       />
 
-      <Pressable style={styles.button} onPress={handleRegister}>
-        <Text style={styles.buttonText}>Create Account</Text>
+      <Pressable
+        style={[styles.button, loading && styles.disabled]}
+        onPress={handleRegister}
+        disabled={loading}
+      >
+        {loading ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <Text style={styles.buttonText}>Create Account</Text>
+        )}
       </Pressable>
 
       <View style={styles.footer}>
@@ -135,6 +160,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     marginTop: 8,
+  },
+  disabled: {
+    opacity: 0.6,
   },
   buttonText: {
     color: '#FFFFFF',

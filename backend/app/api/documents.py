@@ -1,4 +1,9 @@
-﻿from fastapi import APIRouter, Depends, HTTPException, status
+﻿import os
+import uuid
+import pymupdf as fitz
+
+from pathlib import Path
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
@@ -7,6 +12,11 @@ from app.models import Document, Subject, User
 from app.schemas import DocumentCreate, DocumentResponse
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
+
+UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+MAX_FILE_SIZE = 20 * 1024 * 1024
 
 
 def get_owned_document(db: Session, document_id: int, user_id: int):
@@ -40,6 +50,71 @@ def create_document(
     db.commit()
     db.refresh(document)
     return document
+
+
+@router.post("/upload", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
+async def upload_document(
+    subject_id: int = Form(...),
+    file: UploadFile = File(...),
+    title: str = Form(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    subject = db.query(Subject).filter(
+        Subject.id == subject_id,
+        Subject.user_id == current_user.id,
+    ).first()
+
+    if subject is None:
+        raise HTTPException(status_code=404, detail="Subject not found")
+
+    if not file.filename or Path(file.filename).suffix.lower() != ".pdf":
+        raise HTTPException(status_code=400, detail="Only PDF files are allowed")
+
+    content = await file.read()
+
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+
+    if len(content) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=413, detail="PDF must be 20 MB or smaller")
+
+    if not content.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="Invalid PDF file")
+
+    stored_name = f"{uuid.uuid4().hex}.pdf"
+    file_path = UPLOAD_DIR / stored_name
+
+    try:
+        pdf = fitz.open(stream=content, filetype="pdf")
+        extracted_text = "\n".join(page.get_text() for page in pdf)
+        pdf.close()
+
+        file_path.write_bytes(content)
+
+        document = Document(
+            title=title or Path(file.filename).stem,
+            file_name=file.filename,
+            file_path=str(file_path),
+            file_type="application/pdf",
+            file_size=len(content),
+            extracted_text=extracted_text,
+            subject_id=subject_id,
+        )
+
+        db.add(document)
+        db.commit()
+        db.refresh(document)
+        return document
+
+    except Exception as exc:
+        if file_path.exists():
+            file_path.unlink()
+
+        db.rollback()
+        if isinstance(exc, HTTPException):
+            raise exc
+        raise HTTPException(status_code=400, detail="Could not process this PDF")
 
 
 @router.get("/", response_model=list[DocumentResponse])
@@ -84,6 +159,11 @@ def delete_document(
 
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
+
+    if document.file_path:
+        path = Path(document.file_path)
+        if path.exists():
+            path.unlink()
 
     db.delete(document)
     db.commit()
