@@ -39,3 +39,5 @@ coverage/
 
 .env
 .pytest_cache/
+# User-uploaded documents
+backend/uploads/

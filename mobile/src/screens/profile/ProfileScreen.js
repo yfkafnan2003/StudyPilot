@@ -1,12 +1,123 @@
-
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
   ScrollView,
   StyleSheet,
+  ActivityIndicator,
+  Pressable,
+  Alert,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import {
+  apiRequest,
+  getCurrentUser,
+  logoutUser,
+} from '../../services/api';
 
-export default function ProfileScreen() {
+export default function ProfileScreen({ navigation }) {
+  const [user, setUser] = useState(null);
+  const [stats, setStats] = useState({
+    subjects: 0,
+    quizzes: 0,
+    studyHours: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const loadProfile = useCallback(async () => {
+    try {
+      const results = await Promise.allSettled([
+        getCurrentUser(),
+        apiRequest('/subjects/'),
+        apiRequest('/quizzes/'),
+        apiRequest('/progress/'),
+      ]);
+
+      if (results[0].status === 'fulfilled') {
+        setUser(results[0].value);
+      }
+
+      const subjects =
+        results[1].status === 'fulfilled' &&
+        Array.isArray(results[1].value)
+          ? results[1].value
+          : [];
+
+      const quizzes =
+        results[2].status === 'fulfilled' &&
+        Array.isArray(results[2].value)
+          ? results[2].value
+          : [];
+
+      const progress =
+        results[3].status === 'fulfilled' &&
+        Array.isArray(results[3].value)
+          ? results[3].value
+          : [];
+
+      const totalMinutes = progress.reduce(
+        (total, entry) => total + (entry.study_minutes || 0),
+        0
+      );
+
+      setStats({
+        subjects: subjects.length,
+        quizzes: quizzes.length,
+        studyHours: Math.round((totalMinutes / 60) * 10) / 10,
+      });
+    } catch (error) {
+      Alert.alert('Error', error.message || 'Could not load profile.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadProfile();
+    }, [loadProfile])
+  );
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Log out',
+      'Are you sure you want to log out?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Log out',
+          style: 'destructive',
+          onPress: async () => {
+            setLoggingOut(true);
+            try {
+              await logoutUser();
+              navigation.getParent()?.reset({
+                index: 0,
+                routes: [{ name: 'Welcome' }],
+              });
+            } catch (error) {
+              Alert.alert('Error', 'Could not log out. Please try again.');
+            } finally {
+              setLoggingOut(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const displayName = user?.full_name || user?.name || 'Student';
+  const initial = displayName.charAt(0).toUpperCase();
+
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#2563EB" />
+      </View>
+    );
+  }
+
   return (
     <ScrollView
       style={styles.container}
@@ -19,10 +130,13 @@ export default function ProfileScreen() {
 
       <View style={styles.profileCard}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>S</Text>
+          <Text style={styles.avatarText}>{initial}</Text>
         </View>
 
-        <Text style={styles.name}>Student</Text>
+        <Text style={styles.name}>{displayName}</Text>
+        <Text style={styles.email}>
+          {user?.email || 'Email unavailable'}
+        </Text>
         <Text style={styles.role}>StudyPilot Learner</Text>
       </View>
 
@@ -30,17 +144,17 @@ export default function ProfileScreen() {
 
       <View style={styles.statsContainer}>
         <View style={styles.statCard}>
-          <Text style={styles.statNumber}>0</Text>
+          <Text style={styles.statNumber}>{stats.subjects}</Text>
           <Text style={styles.statLabel}>Subjects</Text>
         </View>
 
         <View style={styles.statCard}>
-          <Text style={styles.statNumber}>0</Text>
+          <Text style={styles.statNumber}>{stats.quizzes}</Text>
           <Text style={styles.statLabel}>Quizzes</Text>
         </View>
 
         <View style={styles.statCard}>
-          <Text style={styles.statNumber}>0</Text>
+          <Text style={styles.statNumber}>{stats.studyHours}</Text>
           <Text style={styles.statLabel}>Study Hours</Text>
         </View>
       </View>
@@ -51,6 +165,15 @@ export default function ProfileScreen() {
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Account Type</Text>
           <Text style={styles.infoValue}>Student</Text>
+        </View>
+
+        <View style={styles.separator} />
+
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Email</Text>
+          <Text style={styles.infoValue} numberOfLines={1}>
+            {user?.email || 'Unavailable'}
+          </Text>
         </View>
 
         <View style={styles.separator} />
@@ -88,6 +211,18 @@ export default function ProfileScreen() {
         </View>
       </View>
 
+      <Pressable
+        style={[styles.logoutButton, loggingOut && styles.disabledButton]}
+        onPress={handleLogout}
+        disabled={loggingOut}
+      >
+        {loggingOut ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <Text style={styles.logoutText}>Log Out</Text>
+        )}
+      </Pressable>
+
       <Text style={styles.footer}>
         Keep learning. Keep growing.
       </Text>
@@ -104,6 +239,12 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingTop: 55,
     paddingBottom: 35,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
   },
   heading: {
     fontSize: 27,
@@ -143,6 +284,11 @@ const styles = StyleSheet.create({
     fontSize: 21,
     fontWeight: 'bold',
     color: '#0F172A',
+  },
+  email: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 5,
   },
   role: {
     fontSize: 13,
@@ -190,16 +336,20 @@ const styles = StyleSheet.create({
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     paddingVertical: 17,
+    gap: 12,
   },
   infoLabel: {
     fontSize: 14,
     color: '#64748B',
   },
   infoValue: {
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: '600',
     color: '#0F172A',
+    textAlign: 'right',
   },
   separator: {
     height: 1,
@@ -218,10 +368,24 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginTop: 5,
   },
+  logoutButton: {
+    backgroundColor: '#DC2626',
+    padding: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  disabledButton: {
+    opacity: 0.6,
+  },
+  logoutText: {
+    color: '#FFFFFF',
+    fontWeight: 'bold',
+    fontSize: 15,
+  },
   footer: {
     textAlign: 'center',
     color: '#94A3B8',
     fontSize: 12,
-    marginTop: 5,
+    marginTop: 25,
   },
 });

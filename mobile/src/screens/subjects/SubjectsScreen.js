@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { apiRequest, uploadDocument } from '../../services/api';
+import { Feather } from '@expo/vector-icons';
 
 export default function SubjectsScreen() {
   const [subjects, setSubjects] = useState([]);
@@ -27,22 +28,35 @@ export default function SubjectsScreen() {
     try {
       const data = await apiRequest('/subjects/');
 
-      setSubjects(
-        data.map((subject) => ({
-          ...subject,
-          id: String(subject.id),
-          icon: 'ðŸ“š',
-          color: subject.color || '#EDE9FE',
-          materials: [],
-        }))
+      const subjectsWithMaterials = await Promise.all(
+        data.map(async (subject) => {
+          const documents = await apiRequest(
+            `/documents/?subject_id=${subject.id}`
+          );
+
+          return {
+            ...subject,
+            id: String(subject.id),
+            icon: 'book-open',
+            color: subject.color || '#EDE9FE',
+            materials: documents.map((document) => ({
+              id: String(document.id),
+              title: document.title,
+              type: 'PDF Document',
+              icon: 'book-open',
+              uri: document.file_path,
+            })),
+          };
+        })
       );
+
+      setSubjects(subjectsWithMaterials);
     } catch (error) {
       Alert.alert('Error', error.message || 'Unable to load subjects.');
     } finally {
       setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     loadSubjects();
   }, [loadSubjects]);
@@ -85,7 +99,7 @@ export default function SubjectsScreen() {
         {
           ...created,
           id: String(created.id),
-          icon: 'ðŸ“š',
+          icon: 'book-open',
           color: created.color || '#EDE9FE',
           materials: [],
         },
@@ -124,7 +138,7 @@ export default function SubjectsScreen() {
         id: String(uploaded.id),
         title: uploaded.title,
         type: 'PDF Document',
-        icon: '📄',
+        icon: 'book-open',
         uri: uploaded.file_path,
       };
 
@@ -161,10 +175,10 @@ export default function SubjectsScreen() {
       <View style={styles.container}>
         <View style={styles.detailHeader}>
           <Pressable onPress={() => setSelectedSubject(null)}>
-            <Text style={styles.backButton}>â€¹ Back</Text>
+            <Text style={styles.backButton}>Back</Text>
           </Pressable>
 
-          <Text style={styles.detailIcon}>{selectedSubject.icon}</Text>
+          <Feather name={selectedSubject.icon} size={42} color="#2563EB" />
           <Text style={styles.title}>{selectedSubject.name}</Text>
           <Text style={styles.subtitle}>
             {selectedSubject.materials.length} study materials
@@ -174,12 +188,12 @@ export default function SubjectsScreen() {
         <Text style={styles.sectionTitle}>Your Materials</Text>
 
         <Pressable style={styles.uploadButton} onPress={handlePickPDF}>
-          <Text style={styles.uploadButtonText}>ðŸ“Ž Select PDF Document</Text>
+          <Text style={styles.uploadButtonText}>Select PDF Document</Text>
         </Pressable>
 
         {selectedSubject.materials.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyIcon}>ðŸ“‚</Text>
+            <Feather name="file-text" size={36} color="#94A3B8" />
             <Text style={styles.emptyTitle}>No materials yet</Text>
             <Text style={styles.emptyText}>
               Your notes and documents will appear here.
@@ -189,7 +203,7 @@ export default function SubjectsScreen() {
           <ScrollView>
             {selectedSubject.materials.map((material) => (
               <View key={material.id} style={styles.materialCard}>
-                <Text style={styles.materialIcon}>{material.icon}</Text>
+                <Feather name={material.icon} size={24} color="#2563EB" />
                 <View style={styles.materialInfo}>
                   <Text style={styles.materialTitle}>{material.title}</Text>
                   <Text style={styles.materialType}>{material.type}</Text>
@@ -245,7 +259,7 @@ export default function SubjectsScreen() {
                   { backgroundColor: subject.color },
                 ]}
               >
-                <Text style={styles.subjectIcon}>{subject.icon}</Text>
+                <Feather name={subject.icon} size={24} color="#2563EB" />
               </View>
 
               <View style={styles.subjectInfo}>
@@ -255,7 +269,7 @@ export default function SubjectsScreen() {
                 </Text>
               </View>
 
-              <Text style={styles.arrow}>â€º</Text>
+              <Feather name="chevron-right" size={22} color="#94A3B8" />
             </Pressable>
           ))
         )}
@@ -544,6 +558,9 @@ const styles = StyleSheet.create({
     padding: 5,
   },
 });
+
+
+
 
 
 
