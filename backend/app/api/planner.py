@@ -24,6 +24,7 @@ def create_task(
 ):
     data = task_data.model_dump()
     data["user_id"] = current_user.id
+
     task = PlannerTask(**data)
     db.add(task)
     db.commit()
@@ -48,8 +49,10 @@ def get_task(
     current_user: User = Depends(get_current_user),
 ):
     task = get_owned_task(db, task_id, current_user.id)
+
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
+
     return task
 
 
@@ -61,6 +64,7 @@ def update_task(
     current_user: User = Depends(get_current_user),
 ):
     task = get_owned_task(db, task_id, current_user.id)
+
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
 
@@ -79,6 +83,7 @@ def delete_task(
     current_user: User = Depends(get_current_user),
 ):
     task = get_owned_task(db, task_id, current_user.id)
+
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
 

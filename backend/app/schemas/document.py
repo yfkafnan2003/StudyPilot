@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+from datetime import datetime
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict
@@ -20,6 +20,7 @@ class DocumentResponse(BaseModel):
     file_path: str
     file_type: Optional[str]
     file_size: Optional[int]
+    extracted_text: Optional[str] = None
     subject_id: int
     created_at: datetime
 

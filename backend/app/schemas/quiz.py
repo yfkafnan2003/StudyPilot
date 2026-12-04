@@ -1,10 +1,11 @@
 ﻿from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class QuizCreate(BaseModel):
     title: str
     subject_id: int
+    total_questions: int = 0
 
 
 class QuizResponse(BaseModel):

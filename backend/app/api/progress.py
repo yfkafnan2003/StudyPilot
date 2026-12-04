@@ -26,6 +26,7 @@ def create_progress(
         **progress_data.model_dump(),
         user_id=current_user.id,
     )
+
     db.add(progress)
     db.commit()
     db.refresh(progress)
@@ -49,8 +50,10 @@ def get_progress_entry(
     current_user: User = Depends(get_current_user),
 ):
     progress = get_owned_progress(db, progress_id, current_user.id)
+
     if progress is None:
         raise HTTPException(status_code=404, detail="Progress entry not found")
+
     return progress
 
 
@@ -61,6 +64,7 @@ def delete_progress_entry(
     current_user: User = Depends(get_current_user),
 ):
     progress = get_owned_progress(db, progress_id, current_user.id)
+
     if progress is None:
         raise HTTPException(status_code=404, detail="Progress entry not found")
 
