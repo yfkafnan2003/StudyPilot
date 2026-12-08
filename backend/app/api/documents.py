@@ -1,4 +1,4 @@
-﻿import os
+import os
 import uuid
 import pymupdf as fitz
 
@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.db.database import get_db
 from app.models import Document, Subject, User
-from app.schemas import DocumentCreate, DocumentResponse
+from app.schemas import (
+    DocumentCreate,
+    DocumentResponse,
+    DocumentSummaryResponse,
+    DocumentQuestionRequest,
+    DocumentAnswerResponse,
+)
+from app.services.gemini_service import generate_text
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -147,6 +154,127 @@ def get_document(
         raise HTTPException(status_code=404, detail="Document not found")
 
     return document
+
+
+@router.post(
+    "/{document_id}/summarize",
+    response_model=DocumentSummaryResponse,
+)
+async def summarize_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    document = get_owned_document(db, document_id, current_user.id)
+
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    extracted_text = (document.extracted_text or "").strip()
+
+    if not extracted_text:
+        raise HTTPException(
+            status_code=422,
+            detail="This document has no extractable text to summarize",
+        )
+
+    prompt = f"""
+Summarize the following study document for a student.
+
+Requirements:
+- Identify the main topics and key concepts.
+- Explain important points clearly.
+- Use headings and bullet points where appropriate.
+- Preserve important definitions and facts.
+- Do not invent information not present in the document.
+
+Document title: {document.title}
+
+Document text:
+{extracted_text}
+"""
+
+    try:
+        summary = await generate_text(prompt)
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="AI summarization service is currently unavailable",
+        )
+
+    return DocumentSummaryResponse(
+        document_id=document.id,
+        title=document.title,
+        summary=summary,
+    )
+
+
+@router.post(
+    "/{document_id}/ask",
+    response_model=DocumentAnswerResponse,
+)
+async def ask_document_question(
+    document_id: int,
+    question_data: DocumentQuestionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    document = get_owned_document(db, document_id, current_user.id)
+
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    extracted_text = (document.extracted_text or "").strip()
+
+    if not extracted_text:
+        raise HTTPException(
+            status_code=422,
+            detail="This document has no extractable text to answer questions from",
+        )
+
+    question = question_data.question.strip()
+
+    if not question:
+        raise HTTPException(
+            status_code=422,
+            detail="Question cannot be empty",
+        )
+
+    prompt = f"""
+You are a helpful study assistant. Answer the student's question using
+only the information in the provided study document.
+
+Rules:
+- Give a clear, accurate, student-friendly answer.
+- Explain concepts in simple language when appropriate.
+- Use relevant details and examples from the document.
+- Do not invent facts or use unsupported outside information.
+- If the document does not contain the answer, clearly say that
+  the answer could not be found in the provided document.
+
+Document title: {document.title}
+
+Document text:
+{extracted_text}
+
+Student's question:
+{question}
+"""
+
+    try:
+        answer = await generate_text(prompt)
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="AI question-answering service is currently unavailable",
+        )
+
+    return DocumentAnswerResponse(
+        document_id=document.id,
+        title=document.title,
+        question=question,
+        answer=answer,
+    )
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

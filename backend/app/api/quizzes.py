@@ -1,12 +1,26 @@
-﻿from fastapi import APIRouter, Depends, HTTPException, status
+import json
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.db.database import get_db
-from app.models import Quiz, Question, Subject, User
-from app.schemas import QuizCreate, QuizResponse, QuestionCreate, QuestionResponse
+from app.models import Quiz, Question, Subject, User, Document
+from app.schemas import (
+    QuizCreate,
+    QuizResponse,
+    QuestionCreate,
+    QuestionResponse,
+    QuizGenerationRequest,
+    QuizGenerationResponse,
+)
+from app.schemas.quiz_generation import GeneratedQuestion
+from app.services.gemini_service import generate_text
 
 router = APIRouter(tags=["Quizzes and Questions"])
+logger = logging.getLogger(__name__)
 
 
 def get_owned_quiz(db: Session, quiz_id: int, user_id: int):
@@ -16,6 +30,132 @@ def get_owned_quiz(db: Session, quiz_id: int, user_id: int):
         .filter(Quiz.id == quiz_id, Subject.user_id == user_id)
         .first()
     )
+
+
+@router.post(
+    "/documents/{document_id}/generate-quiz",
+    response_model=QuizGenerationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def generate_document_quiz(
+    document_id: int,
+    request: QuizGenerationRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    document = (
+        db.query(Document)
+        .join(Subject, Document.subject_id == Subject.id)
+        .filter(
+            Document.id == document_id,
+            Subject.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    if not document.extracted_text or not document.extracted_text.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Document has no extracted text",
+        )
+
+    prompt = f"""
+You are an educational quiz generator.
+
+Create exactly {request.question_count} multiple-choice questions
+using only the source material below.
+
+Return ONLY a valid JSON array. Do not include Markdown fences
+or any text outside the JSON.
+
+Every array item must contain these fields:
+- question_text: a clear question
+- option_a: first answer option
+- option_b: second answer option
+- option_c: third answer option
+- option_d: fourth answer option
+- correct_answer: exactly one of A, B, C, or D
+- explanation: a short explanation of the correct answer
+
+Requirements:
+- Every question must have exactly four distinct options.
+- Exactly one option must be correct.
+- Questions must be based on the provided document.
+- Avoid duplicate questions.
+- Do not invent facts outside the source material.
+
+Source material:
+{document.extracted_text}
+"""
+
+    try:
+        ai_response = await generate_text(prompt)
+        generated_data = json.loads(ai_response)
+
+        if not isinstance(generated_data, list):
+            raise ValueError("AI response must be a JSON array")
+
+        if len(generated_data) != request.question_count:
+            raise ValueError("AI returned an incorrect number of questions")
+
+        validated_questions = [
+            GeneratedQuestion.model_validate(item)
+            for item in generated_data
+        ]
+
+    except HTTPException:
+        raise
+    except (json.JSONDecodeError, ValueError, ValidationError, TypeError):
+        raise HTTPException(
+            status_code=502,
+            detail="AI returned an invalid quiz response",
+        )
+    except Exception:
+        logger.exception("AI quiz generation failed for document %s", document_id)
+        raise HTTPException(
+            status_code=502,
+            detail="AI quiz generation failed. Check backend logs for details.",
+        )
+
+    quiz = Quiz(
+        title=f"{document.title} - AI Quiz"[:255],
+        total_questions=len(validated_questions),
+        subject_id=document.subject_id,
+    )
+
+    try:
+        db.add(quiz)
+        db.flush()
+
+        questions = [
+            Question(
+                **item.model_dump(),
+                quiz_id=quiz.id,
+            )
+            for item in validated_questions
+        ]
+
+        db.add_all(questions)
+        db.commit()
+        db.refresh(quiz)
+
+        for question in questions:
+            db.refresh(question)
+
+        return {
+            "quiz": quiz,
+            "questions": questions,
+        }
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save the generated quiz",
+        )
 
 
 @router.post("/subjects/{subject_id}/quizzes", response_model=QuizResponse, status_code=201)

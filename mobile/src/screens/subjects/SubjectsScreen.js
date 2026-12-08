@@ -1,4 +1,4 @@
-﻿import { File } from 'expo-file-system';
+import { File } from 'expo-file-system';
 import { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -15,7 +15,7 @@ import {
 import { apiRequest, uploadDocument } from '../../services/api';
 import { Feather } from '@expo/vector-icons';
 
-export default function SubjectsScreen() {
+export default function SubjectsScreen({ navigation }) {
   const [subjects, setSubjects] = useState([]);
   const [search, setSearch] = useState('');
   const [selectedSubject, setSelectedSubject] = useState(null);
@@ -23,6 +23,7 @@ export default function SubjectsScreen() {
   const [newSubject, setNewSubject] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [generatingDocumentId, setGeneratingDocumentId] = useState(null);
 
   const loadSubjects = useCallback(async () => {
     try {
@@ -161,6 +162,35 @@ export default function SubjectsScreen() {
       console.error(error);
     }
   };
+  const handleGenerateQuiz = async (documentId) => {
+    setGeneratingDocumentId(documentId);
+
+    try {
+      const result = await apiRequest(
+        `/documents/${documentId}/generate-quiz`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ question_count: 10 }),
+        }
+      );
+
+      if (!result.questions || result.questions.length === 0) {
+        throw new Error('The AI did not generate any questions.');
+      }
+
+      navigation.navigate('Quiz', {
+        quiz: result.quiz,
+        questions: result.questions,
+      });
+    } catch (error) {
+      Alert.alert(
+        'Quiz Generation Failed',
+        error.message || 'Unable to generate a quiz.'
+      );
+    } finally {
+      setGeneratingDocumentId(null);
+    }
+  };
   if (loading) {
     return (
       <View style={[styles.container, styles.center]}>
@@ -207,6 +237,19 @@ export default function SubjectsScreen() {
                 <View style={styles.materialInfo}>
                   <Text style={styles.materialTitle}>{material.title}</Text>
                   <Text style={styles.materialType}>{material.type}</Text>
+                  <Pressable
+                    style={styles.generateQuizButton}
+                    onPress={() => handleGenerateQuiz(material.id)}
+                    disabled={generatingDocumentId !== null}
+                  >
+                    {generatingDocumentId === material.id ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.generateQuizButtonText}>
+                        Generate AI Quiz
+                      </Text>
+                    )}
+                  </Pressable>
                 </View>
               </View>
             ))}
@@ -506,7 +549,19 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginTop: 5,
   },
-  note: {
+  generateQuizButton: {
+    backgroundColor: '#2563EB',
+    paddingVertical: 9,
+    paddingHorizontal: 13,
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+    marginTop: 10,
+  },
+  generateQuizButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: 'bold',
+  },  note: {
     color: '#94A3B8',
     fontSize: 12,
     textAlign: 'center',
@@ -558,9 +613,3 @@ const styles = StyleSheet.create({
     padding: 5,
   },
 });
-
-
-
-
-
-

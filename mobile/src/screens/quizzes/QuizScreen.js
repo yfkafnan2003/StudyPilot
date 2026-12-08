@@ -1,5 +1,4 @@
-
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import {
   View,
   Text,
@@ -8,7 +7,7 @@ import {
   ScrollView,
 } from 'react-native';
 
-const questions = [
+const demoQuestions = [
   {
     question: 'Which language is primarily used for Android development?',
     options: ['Python', 'Kotlin', 'Ruby', 'PHP'],
@@ -31,7 +30,29 @@ const questions = [
   },
 ];
 
-export default function QuizScreen() {
+export default function QuizScreen({ route }) {
+  const generatedQuestions = route?.params?.questions;
+
+  const questions = generatedQuestions?.length
+    ? generatedQuestions.map((item) => {
+        const options = [
+          item.option_a,
+          item.option_b,
+          item.option_c,
+          item.option_d,
+        ];
+
+        return {
+          question: item.question_text,
+          options,
+          answer: options[['A', 'B', 'C', 'D'].indexOf(item.correct_answer)],
+          explanation: item.explanation,
+        };
+      })
+    : demoQuestions;
+
+  const quizTitle = route?.params?.quiz?.title || 'Practice Quiz';
+
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState(null);
   const [score, setScore] = useState(0);
@@ -87,7 +108,7 @@ export default function QuizScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Practice Quiz</Text>
+      <Text style={styles.title}>{quizTitle}</Text>
       <Text style={styles.subtitle}>
         Test your knowledge and improve your skills.
       </Text>
@@ -117,7 +138,7 @@ export default function QuizScreen() {
 
           return (
             <Pressable
-              key={option}
+              key={`${index}-${option}`}
               style={[
                 styles.option,
                 selected && styles.selectedOption,
@@ -162,6 +183,7 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     padding: 20,
+    paddingTop: 55,
     backgroundColor: '#F8FAFC',
   },
   title: {
